@@ -1,11 +1,13 @@
 <!doctype html>
+<!-- toolbar popup. popup.js, built from popup.ts, fills it in from chrome.storage
+     popup.js and tests/e2e look elements up by id so keep the ids stable -->
 <html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="color-scheme" content="light dark" />
     <title>Tab Switcher Blacklist</title>
     <link rel="stylesheet" href="popup.css" />
-    <!-- MV3's extension CSP blocks inline scripts, so all logic lives in popup.js. -->
+    <!-- mv3's extension csp blocks inline scripts so all logic lives in popup.js -->
     <script type="module" src="popup.js"></script>
   </head>
   <body>
@@ -18,7 +20,7 @@
     </header>
 
     <main class="content">
-      <!-- popup.js keeps the switch and status in sync with chrome.storage. -->
+      <!-- popup.js keeps the switch and status in sync with chrome.storage -->
       <section class="card session" aria-label="Focus session">
         <div class="session__text">
           <p id="session-status" class="session__status">Focus session: Off</p>
@@ -52,10 +54,10 @@
           <button type="submit" class="button button--primary">Add</button>
         </form>
 
-        <!-- popup.js fills in the message and links it to #site-input while it shows. -->
+        <!-- popup.js fills in the message and links it to #site-input while it shows -->
         <p id="site-error" class="field-error" role="alert" hidden></p>
 
-        <!-- popup.js renders the items from chrome.storage. -->
+        <!-- popup.js renders the items from chrome.storage -->
         <ul id="site-list" class="site-list" hidden></ul>
 
         <p id="empty-state" class="empty-state" hidden>

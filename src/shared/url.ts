@@ -1,7 +1,10 @@
+// url helper. service-worker.ts uses it to read the hostname of the active tab
+// there are no chrome calls here, so tests/sites.test.mjs can run it in node
+
 /**
- * Returns the hostname of an http(s) URL (for example "www.youtube.com"), or null
- * for anything that isn't a web page: chrome:// pages, the new tab page, file://
- * URLs, unparseable strings, or a missing URL.
+ * returns the hostname of an http or https url, for example "www.youtube.com", or null
+ * for anything that isn't a web page. that covers chrome:// pages, the new tab page,
+ * file:// urls, strings that don't parse and a missing url
  */
 export function getWebHostname(url: string | undefined): string | null {
   if (!url) return null;

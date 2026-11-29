@@ -1,8 +1,8 @@
-// Copies the static files tsc doesn't handle into dist/. Runs after tsc.
-//   - every non-.ts file under src/ goes to dist/ at the same relative path
-//   - everything under public/ goes to the dist/ root
-// Dotfiles and dot-directories (.gitkeep, .DS_Store) are skipped.
-// Plain Node 18+, no dependencies.
+// copies the static files tsc doesn't handle into dist/. runs after tsc
+//   every non .ts file under src/ goes to the same path in dist/
+//   everything under public/ goes to the dist/ root
+// dotfiles and dot folders such as .DS_Store are skipped
+// plain node with no dependencies
 
 import { copyFile, mkdir, readdir } from "node:fs/promises";
 import path from "node:path";
@@ -12,8 +12,8 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const distDir = path.join(root, "dist");
 
 /**
- * Recursively copies files from srcDir into destDir, skipping dotfiles and any
- * file whose name matches `skip`. Returns the number of files copied.
+ * recursively copies files from srcDir into destDir, skipping dotfiles and any file
+ * whose name matches skip. returns how many files it copied
  */
 async function copyTree(srcDir, destDir, skip) {
   let count = 0;

@@ -1,12 +1,15 @@
-/* ---------- Design tokens ---------- */
+/* styles for popup.html. colors follow the system light or dark setting
+   content/overlay.ts copies the colors and font since its shadow root can't use this file */
+
+/* ---------- design tokens ---------- */
 
 :root {
   color-scheme: light dark;
 
-  /* Colors (contrast-checked: text >= 4.5:1, control edges and focus ring >= 3:1). */
+  /* contrast checked. text at least 4.5 to 1, control edges and focus ring at least 3 to 1 */
   --color-bg: #f4f5f7;
   --color-surface: #ffffff;
-  --color-border: #e1e4e8; /* decorative card/list dividers */
+  --color-border: #e1e4e8; /* decorative card and list dividers */
   --color-control-border: #7b8592; /* input and switch edges */
   --color-text: #1c2026;
   --color-text-muted: #5a6370;
@@ -17,13 +20,13 @@
   --color-danger-tint: #fdecea;
   --color-focus: #2251cc;
 
-  /* Spacing */
+  /* spacing */
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
   --space-4: 16px;
 
-  /* Shape and type */
+  /* shape and type */
   --radius: 8px;
   --radius-small: 6px;
   --font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -49,7 +52,7 @@
   }
 }
 
-/* ---------- Base ---------- */
+/* ---------- base ---------- */
 
 *,
 *::before,
@@ -57,7 +60,7 @@
   box-sizing: border-box;
 }
 
-/* Keep `hidden` working on elements whose class sets display. */
+/* keeps the hidden attribute working on elements whose class sets display */
 [hidden] {
   display: none !important;
 }
@@ -103,7 +106,7 @@ input {
   border: 0;
 }
 
-/* ---------- Header ---------- */
+/* ---------- header ---------- */
 
 .header {
   display: flex;
@@ -126,7 +129,7 @@ input {
   font-size: var(--font-size-small);
 }
 
-/* ---------- Cards ---------- */
+/* ---------- cards ---------- */
 
 .content {
   display: grid;
@@ -146,7 +149,7 @@ input {
   font-weight: 600;
 }
 
-/* ---------- Focus session ---------- */
+/* ---------- focus session ---------- */
 
 .session {
   display: flex;
@@ -166,7 +169,7 @@ input {
   cursor: pointer;
 }
 
-/* Checkbox styled as a switch. Off: hollow track, muted knob. On: filled track. */
+/* checkbox styled as a switch. off is a hollow track with a muted knob, on is filled */
 .switch {
   flex: none;
   position: relative;
@@ -203,7 +206,7 @@ input {
   transform: translateX(20px);
 }
 
-/* ---------- Blocked sites ---------- */
+/* ---------- blocked sites ---------- */
 
 .add-site {
   display: flex;
@@ -265,7 +268,7 @@ input {
   text-align: center;
 }
 
-/* ---------- Buttons ---------- */
+/* ---------- buttons ---------- */
 
 .button {
   flex: none;

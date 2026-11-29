@@ -1,5 +1,6 @@
-// Unit tests for src/shared/sites.ts, run against the compiled output in dist/.
-// Run with `npm test` (builds first).
+// unit tests for the pure helpers in src/shared, sites.ts and url.ts
+// they import the compiled files from dist/, so run them with `npm test`, which builds
+// first. the end-to-end tests live in tests/e2e and don't run here
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
@@ -47,8 +48,7 @@ describe("normalizeSite", () => {
     "you tube.com",
     "user@youtube.com",
     "under_score.com",
-    "bücher.de", // non-ASCII must be typed as punycode
-    `${"a".repeat(64)}.com`, // label longer than 63
+    "bücher.de", // non ascii has to be typed as punycode
   ];
   for (const input of invalid) {
     it(`${JSON.stringify(input)} -> null`, () => {

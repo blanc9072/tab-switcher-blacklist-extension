@@ -1,9 +1,15 @@
-// Background service worker (Manifest V3).
+// background service worker
+// decides when to warn. it watches tab switches, window switches, navigation and
+// storage changes and tells the overlay in the tab to show or hide
 //
-// Chrome stops this worker when it is idle and starts it again for each event, so:
-//   - register every chrome.* listener synchronously at the top level of this file,
-//     so the listener exists when Chrome wakes the worker to deliver an event;
-//   - never keep state in module-level variables; persist it in chrome.storage.
+// how it fits with the other files
+//   popup.ts only writes to chrome.storage and this worker reacts to the change
+//   shared/storage.ts keeps all state in chrome.storage because mv3 stops this worker
+//   when it's idle and module variables are gone when chrome starts it again
+//   content/overlay.ts draws the warning. this worker injects it and messages it
+//
+// every chrome listener is registered at the top level so it exists when chrome wakes
+// the worker to deliver an event
 
 import { isBlocked } from "../shared/sites.js";
 import {
@@ -25,28 +31,24 @@ import {
 } from "../shared/types.js";
 import { getWebHostname } from "../shared/url.js";
 
+// tests/e2e waits for these log lines so update the tests if their wording changes
 const LOG_PREFIX = "[Tab Switcher Blacklist]";
-/** Path of the compiled content script, relative to the extension root. */
+/** path of the compiled content script relative to the extension root */
 const OVERLAY_SCRIPT = "content/overlay.js";
-/** The overlay runs only in a tab's top frame, whose frame ID is always 0. */
+/** the overlay only runs in a tab's top frame and that frame id is always 0 */
 const TOP_FRAME = 0;
-/** Badge colors: the popup's light-theme accent (--color-accent) and on-accent. */
+/** badge colors match the popup's light theme --color-accent and --color-on-accent */
 const BADGE_BACKGROUND = "#2251cc";
 const BADGE_TEXT = "#ffffff";
 
-/** Why the active tab is being checked. Used only for logging. */
-type CheckTrigger =
-  | "tab-activated"
-  | "window-focused"
-  | "navigated"
-  | "focus-started"
-  | "sites-changed";
+/** why the active tab is being checked. only used in logs */
+type CheckTrigger = "tab-activated" | "window-focused" | "navigated" | "focus-started";
 
 chrome.runtime.onInstalled.addListener(async (details) => {
   console.log(LOG_PREFIX, "onInstalled, reason:", details.reason);
 
-  // Seed defaults on first install only. Updates, including reloading the unpacked
-  // extension, report "update" and must keep the user's stored settings.
+  // seed defaults on first install only
+  // updates and reloads of the unpacked extension report "update" and keep the settings
   if (details.reason === "install") {
     try {
       await chrome.storage.local.set<Settings>(DEFAULT_SETTINGS);
@@ -54,49 +56,46 @@ chrome.runtime.onInstalled.addListener(async (details) => {
       console.error(LOG_PREFIX, "couldn't save default settings:", error);
     }
   }
-  // Chrome resets the badge when the extension is reloaded or updated.
+  // chrome resets the badge when the extension reloads or updates
   await restoreBadge();
 });
 
-// A focus session deliberately survives a browser restart, but the badge doesn't.
+// a focus session survives a browser restart but the badge doesn't
 chrome.runtime.onStartup.addListener(async () => {
   await restoreBadge();
 });
 
-// ---------- Focus session ----------
+// ---------- focus session ----------
 
-// The popup (or anyone else, such as this worker's console) only writes to storage, and
-// this reacts to the change, so storage is the single source of truth.
+// the popup and anything else such as this worker's console only write to storage and
+// this reacts to the change, so storage is the single source of truth
 chrome.storage.onChanged.addListener((changes, areaName) => {
   if (areaName !== "local") return;
 
+  // edits to the blocked list need nothing here. the next tab switch or page load checks
+  // against the new list
   const focus: chrome.storage.StorageChange | undefined = changes.focusActive;
   if (focus !== undefined && (focus.oldValue === true) !== (focus.newValue === true)) {
     void (focus.newValue === true ? startFocusSession() : endFocusSession());
-  } else if (changes.blockedSites !== undefined) {
-    // Adding the site you're on warns right away. Removing a site leaves a warning
-    // that's already up; its buttons still work. checkActiveTab() does nothing when
-    // no focus session is running.
-    void checkCurrentTab("sites-changed");
   }
 });
 
 async function startFocusSession(): Promise<void> {
   console.log(LOG_PREFIX, "focus session started");
   await updateBadge(true);
-  // Warn right away if the user is already on a blocked site.
+  // warn right away if the user is already on a blocked site
   await checkCurrentTab("focus-started");
 }
 
-/** Hides every warning on screen and forgets all dismissals. Never throws. */
+/** hides every warning on screen and forgets all dismissals. never throws */
 async function endFocusSession(): Promise<void> {
   console.log(LOG_PREFIX, "focus session ended");
   await updateBadge(false);
   try {
     const { warningTabIds } = await getSessionState();
-    // trySendToOverlay() never throws, so a closed tab or a page that no longer answers
-    // can't stop the others. Clearing the list once afterwards, rather than per tab
-    // with hideWarningInTab(), avoids parallel writes to the same key.
+    // trySendToOverlay never throws so a closed tab can't stop the others
+    // the list is cleared once at the end instead of per tab with hideWarningInTab
+    // so parallel writes don't race on the same key
     await Promise.all(
       warningTabIds.map((tabId) => trySendToOverlay(tabId, { type: "HIDE_WARNING" })),
     );
@@ -106,11 +105,11 @@ async function endFocusSession(): Promise<void> {
   }
 }
 
-/** Shows "ON" on the toolbar icon during a focus session, nothing otherwise. Never throws. */
+/** shows "ON" on the toolbar icon during a focus session and nothing otherwise. never throws */
 async function updateBadge(focusActive: boolean): Promise<void> {
   try {
     if (focusActive) {
-      // Colors first, so the text never appears in the default color.
+      // colors first so the text never shows in the default color
       await chrome.action.setBadgeBackgroundColor({ color: BADGE_BACKGROUND });
       await chrome.action.setBadgeTextColor({ color: BADGE_TEXT });
     }
@@ -120,7 +119,7 @@ async function updateBadge(focusActive: boolean): Promise<void> {
   }
 }
 
-/** Sets the badge from the stored focusActive. Never throws. */
+/** sets the badge from the stored focusActive. never throws */
 async function restoreBadge(): Promise<void> {
   try {
     const { focusActive } = await getSettings();
@@ -130,9 +129,9 @@ async function restoreBadge(): Promise<void> {
   }
 }
 
-// ---------- Events that may change the tab the user is looking at ----------
+// ---------- events that may change the tab the user is looking at ----------
 
-// The user switched to a different tab within a window.
+// the user switched tabs within a window
 chrome.tabs.onActivated.addListener(async ({ tabId }) => {
   try {
     const tab = await chrome.tabs.get(tabId);
@@ -142,8 +141,8 @@ chrome.tabs.onActivated.addListener(async ({ tabId }) => {
   }
 });
 
-// The user switched to a different Chrome window. WINDOW_ID_NONE means focus left
-// Chrome altogether (another app, or briefly between windows on some platforms).
+// the user switched chrome windows. WINDOW_ID_NONE means focus left chrome for another
+// app, or moved briefly between windows on some platforms
 chrome.windows.onFocusChanged.addListener(async (windowId) => {
   if (windowId === chrome.windows.WINDOW_ID_NONE) return;
   try {
@@ -154,16 +153,16 @@ chrome.windows.onFocusChanged.addListener(async (windowId) => {
   }
 });
 
-// The active tab moved to a new URL. This also fires for in-page navigation on
-// single-page apps like YouTube and Reddit. changeInfo.url is only reported when the
-// extension has the "tabs" permission or host permissions for the page.
+// the active tab moved to a new url. this also fires for in-page navigation on single
+// page apps like youtube and reddit. changeInfo.url is only there when the extension has
+// the "tabs" permission or host access to the page
 chrome.tabs.onUpdated.addListener((_tabId, changeInfo, tab) => {
   if (changeInfo.url === undefined || !tab.active) return;
   void checkActiveTab(tab, "navigated");
 });
 
-// Tab IDs aren't reused within a browser session, but drop what we stored about a
-// closed tab so the session lists don't grow.
+// tab ids aren't reused within a browser session but drop what's stored about a closed
+// tab so the session lists don't grow
 chrome.tabs.onRemoved.addListener(async (tabId) => {
   try {
     await forgetTab(tabId);
@@ -172,17 +171,18 @@ chrome.tabs.onRemoved.addListener(async (tabId) => {
   }
 });
 
-// ---------- Clicks on the overlay's buttons ----------
+// ---------- clicks on the overlay's buttons ----------
 
-// The tab always comes from sender.tab, which Chrome fills in for content scripts.
-// Never trust a tab ID in the message body. Messages without sender.tab didn't come
-// from a page, so they aren't for this listener.
+// the tab comes from sender.tab, never from the message body. chrome fills sender.tab in
+// itself so it can't be faked, while a tab id in the body could point at any tab
+// that way a click only ever acts on the tab it came from
+// messages without sender.tab didn't come from a page so they aren't for this listener
 chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) => {
   const tabId = sender.tab?.id;
   if (tabId === undefined || !isOverlayEvent(message)) return false;
 
   void handleOverlayEvent(message, tabId).then(() => sendResponse({ ok: true }));
-  return true; // keep the channel open: the response is sent after the async work
+  return true; // keeps the channel open since the response comes after the async work
 });
 
 function isOverlayEvent(value: unknown): value is OverlayEvent {
@@ -191,7 +191,7 @@ function isOverlayEvent(value: unknown): value is OverlayEvent {
   return type === "BACK_TO_WORK" || (type === "DISMISSED" && typeof hostname === "string");
 }
 
-/** Never throws. */
+/** never throws */
 async function handleOverlayEvent(event: OverlayEvent, tabId: number): Promise<void> {
   try {
     if (event.type === "BACK_TO_WORK") {
@@ -206,27 +206,17 @@ async function handleOverlayEvent(event: OverlayEvent, tabId: number): Promise<v
 }
 
 /**
- * Hides the warning in `tabId` and switches to the last tab that wasn't on a blocked
- * site. Never closes the blocked tab: switching back to it later warns again.
+ * hides the warning in tabId and switches to the last tab that wasn't on a blocked site
+ * never closes the blocked tab so switching back to it warns again
  */
 async function backToWork(tabId: number): Promise<void> {
   await hideWarningInTab(tabId);
 
   const { lastSafeTabId } = await getSessionState();
-  if (lastSafeTabId === tabId) {
-    // The blocked site was opened in the work tab itself (for example, typed into its
-    // address bar), so there's no other tab to switch to. Go back to the previous page
-    // instead. If that page is blocked too, the navigation check warns again.
-    try {
-      await chrome.tabs.goBack(tabId);
-      console.log(LOG_PREFIX, `tab ${tabId}: back to work, went back to the previous page`);
-    } catch {
-      console.log(LOG_PREFIX, `tab ${tabId}: back to work, but there's no previous page`);
-    }
-    return;
-  }
-  if (lastSafeTabId === null) {
-    console.log(LOG_PREFIX, `tab ${tabId}: back to work, but no earlier safe tab to return to`);
+  if (lastSafeTabId === null || lastSafeTabId === tabId) {
+    // nowhere else to go, for example the blocked site was typed into the safe tab itself
+    // hiding the warning is all there is to do
+    console.log(LOG_PREFIX, `tab ${tabId}: back to work, no other safe tab to switch to`);
     return;
   }
 
@@ -237,16 +227,16 @@ async function backToWork(tabId: number): Promise<void> {
     console.log(LOG_PREFIX, `tab ${tabId}: back to work, but safe tab ${lastSafeTabId} is gone`);
     return;
   }
-  // The safe tab may be in another window; bring that window to the front too.
+  // the safe tab may be in another window so bring that window to the front too
   if (safeTab) await chrome.windows.update(safeTab.windowId, { focused: true });
   console.log(LOG_PREFIX, `tab ${tabId}: back to work, switched to tab ${lastSafeTabId}`);
 }
 
-// ---------- Checking the active tab ----------
+// ---------- checking the active tab ----------
 
 /**
- * Called whenever the tab the user is looking at may have changed. Shows the warning
- * if a focus session is running and the tab is on a blocked site. Never throws.
+ * runs whenever the tab the user is looking at may have changed. shows the warning when
+ * a focus session is running and the tab is on a blocked site. never throws
  */
 async function checkActiveTab(tab: chrome.tabs.Tab, trigger: CheckTrigger): Promise<void> {
   const hostname = getWebHostname(tab.url);
@@ -263,18 +253,14 @@ async function checkActiveTab(tab: chrome.tabs.Tab, trigger: CheckTrigger): Prom
     if (!focusActive) return;
 
     if (!isBlocked(hostname, blockedSites)) {
-      // A warning can still be up here if its site was just removed from the list.
-      // Take it down, since markTabSafe() drops the tab from the warning list and
-      // ending the session would no longer reach it.
-      if ((await getSessionState()).warningTabIds.includes(tabId)) {
-        await trySendToOverlay(tabId, { type: "HIDE_WARNING" });
-      }
-      await markTabSafe(tabId); // also clears the tab's dismissal and warning entry
+      // a warning can still be up here if its site was just removed from the list
+      // markTabSafe keeps the tab on the warning list so ending the session still hides it
+      await markTabSafe(tabId);
       return;
     }
 
-    // A dismissal lasts only while the tab stays on that host. Moving to a different
-    // blocked host ends it too, so going there and back warns again.
+    // a dismissal only lasts while the tab stays on that host
+    // moving to another blocked host ends it so going there and back warns again
     const dismissed: string | undefined = (await getSessionState()).dismissedHosts[tabId];
     if (dismissed === hostname) {
       console.log(LOG_PREFIX, `tab ${tabId}: ${hostname} was dismissed, not warning`);
@@ -289,9 +275,8 @@ async function checkActiveTab(tab: chrome.tabs.Tab, trigger: CheckTrigger): Prom
 }
 
 /**
- * Runs checkActiveTab() on the active tab of the last-focused browser window. Never
- * throws. getLastFocused() only considers normal and popup windows by default, so a
- * focused DevTools window (such as this worker's console) is skipped.
+ * runs checkActiveTab on the active tab of the last focused browser window. never throws
+ * getLastFocused skips devtools windows by default so this worker's console is ignored
  */
 async function checkCurrentTab(trigger: CheckTrigger): Promise<void> {
   try {
@@ -299,18 +284,20 @@ async function checkCurrentTab(trigger: CheckTrigger): Promise<void> {
     const tab = lastWindow.tabs?.find((candidate) => candidate.active);
     if (tab) await checkActiveTab(tab, trigger);
   } catch (error) {
-    // Rejects when no browser window is open (possible on macOS).
+    // rejects when no browser window is open, which can happen on macos
     console.warn(LOG_PREFIX, "couldn't read the current tab:", error);
   }
 }
 
-// ---------- Talking to the overlay ----------
+// ---------- talking to the overlay ----------
 
 /**
- * Shows the warning in `tabId`. If the page already has a working overlay script (from
- * an earlier warning on this page), SHOW_WARNING alone is enough; it's idempotent.
- * Otherwise inject the script first. A page holding a dead copy from before an
- * extension reload takes the inject path, and the new copy replaces the old one.
+ * shows the warning in tabId
+ * messages first and injects only when nothing answers. a live copy from an earlier
+ * warning on this page keeps the overlay it already has, so there's never a second one
+ * and focus stays put. injecting every time would tear the overlay down and rebuild it
+ * a dead copy from before an extension reload doesn't answer, so the page takes the
+ * inject path and the new copy replaces the old one
  */
 async function showWarningInTab(tabId: number, hostname: string): Promise<void> {
   const command: OverlayCommand = { type: "SHOW_WARNING", hostname };
@@ -323,8 +310,8 @@ async function showWarningInTab(tabId: number, hostname: string): Promise<void> 
       await chrome.tabs.sendMessage(tabId, command, { frameId: TOP_FRAME });
     }
   } catch (error) {
-    // For example, Chrome doesn't allow scripts on the Chrome Web Store, or the page
-    // navigated away mid-injection.
+    // for example chrome blocks scripts on the chrome web store, or the page navigated
+    // away during the injection
     console.warn(LOG_PREFIX, `couldn't show the warning in tab ${tabId}:`, error);
     return;
   }
@@ -332,16 +319,16 @@ async function showWarningInTab(tabId: number, hostname: string): Promise<void> 
   await addWarningTab(tabId);
 }
 
-/** Tells the overlay in `tabId` to hide, and takes the tab off the warning list. */
+/** tells the overlay in tabId to hide and takes the tab off the warning list */
 async function hideWarningInTab(tabId: number): Promise<void> {
   await trySendToOverlay(tabId, { type: "HIDE_WARNING" });
   await removeWarningTab(tabId);
 }
 
 /**
- * Sends `command` to the overlay in the tab's top frame. Resolves false instead of
- * throwing when nothing answers: the script isn't in this page, or only a dead copy
- * from before an extension reload is.
+ * sends command to the overlay in the tab's top frame
+ * resolves false instead of throwing when nothing answers. either the script isn't in
+ * the page or only a dead copy from before an extension reload is
  */
 async function trySendToOverlay(tabId: number, command: OverlayCommand): Promise<boolean> {
   try {

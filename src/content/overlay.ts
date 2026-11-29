@@ -1,47 +1,51 @@
-// Content script that draws the "Stay focused" warning overlay on a page.
-// Not listed in manifest.json: the service worker injects it into a tab's top frame
-// with chrome.scripting.executeScript when the tab is on a blocked site.
+// content script that draws the "Stay focused" warning over a blocked page
+// it isn't listed in manifest.json. service-worker.ts injects it into a tab's top frame
+// with chrome.scripting.executeScript and then sends it SHOW_WARNING or HIDE_WARNING
+// clicks on its buttons go back to the worker as BACK_TO_WORK or DISMISSED
 //
-// Chrome runs injected files as classic scripts, not ES modules. Keep this file free
-// of top-level `import`/`export`: tsc emits `export {};` for any module file (even one
-// with only `import type`), and that line fails to parse in a classic script.
+// chrome runs injected files as classic scripts, not es modules, so this file has no
+// import or export. tsc adds `export {};` to any module file, even one with only
+// `import type`, and that line is a syntax error in a classic script
 //
-// Everything is wrapped in a function so nothing leaks into the global scope that
-// TypeScript checks against.
+// everything is wrapped in a function so nothing leaks into the global scope tsc checks
 
 (() => {
-  // Copies of OverlayCommand and OverlayEvent in src/shared/types.ts. This file can't
-  // import them, so keep the two in sync.
+  // copies of OverlayCommand and OverlayEvent from src/shared/types.ts since this file
+  // can't import them. keep the two in sync
   type OverlayCommand = { type: "SHOW_WARNING"; hostname: string } | { type: "HIDE_WARNING" };
   type OverlayEvent = { type: "BACK_TO_WORK" } | { type: "DISMISSED"; hostname: string };
 
   const LOG_PREFIX = "[Tab Switcher Blacklist]";
-  // A custom tag name, so page rules for div, span, etc. don't match the host element.
+  // a custom tag name so page rules for div, span and so on never match the host element
+  // tests/e2e finds the overlay by this tag
   const HOST_TAG = "tab-switcher-blacklist-overlay";
 
-  // A new injection replaces any earlier copy of this script instead of deferring to
-  // it. After the extension is reloaded or updated, a copy injected before that can
-  // still be in the page, but its chrome.runtime connection is dead, so it would never
-  // receive SHOW_WARNING again.
+  // a new injection replaces any earlier copy of this script instead of deferring to it
+  // after the extension reloads or updates an older copy can still be in the page, but
+  // its chrome.runtime connection is dead so it would never get SHOW_WARNING again
   const scope = window as typeof window & { __focusOverlayCleanup?: () => void };
   try {
     scope.__focusOverlayCleanup?.();
   } catch (error) {
     console.warn(LOG_PREFIX, "couldn't fully clean up the previous overlay script:", error);
   }
-  // If an old copy ran somewhere this copy can't see its globals, its overlay is still
-  // in the page's (shared) DOM. Remove it so there's never more than one.
+  // if an old copy ran where this copy can't see its globals, its overlay is still in
+  // the page's shared dom. remove it so there's never more than one
   document.querySelectorAll(HOST_TAG).forEach((stale) => stale.remove());
 
-  // Colors and font copied from src/popup/popup.css (a shadow root can't read it).
-  // Units are px because pages such as YouTube change the root font size.
+  // the warning lives in a shadow root so page css can't reach it and its css can't
+  // leak out. colors and font are copied from src/popup/popup.css since a shadow root
+  // can't load that file
+  // units are px because youtube sets the root font size to 10px, which rem follows
+  // page rules that match the host beat :host rules unless those are !important. reddit
+  // hides every undefined custom element with :not(:defined) { visibility: hidden }, and
+  // all: initial !important undoes that. it also forces the rules after it to be !important
   const STYLES = `
     :host {
       all: initial !important;
       position: fixed !important;
       inset: 0 !important;
       z-index: 2147483647 !important;
-      display: block !important;
     }
 
     *, *::before, *::after {
@@ -164,8 +168,8 @@
 
   chrome.runtime.onMessage.addListener(onMessage);
 
-  // What the next injection calls to retire this copy. Hide first: removing the
-  // listener can throw if this copy's extension context is already gone.
+  // what the next injection calls to retire this copy
+  // hide first since removing the listener can throw once this copy's context is gone
   scope.__focusOverlayCleanup = () => {
     hideWarning();
     chrome.runtime.onMessage.removeListener(onMessage);
@@ -191,20 +195,8 @@
   function showWarning(hostname: string): void {
     if (overlayHost?.isConnected) return;
 
-    // Fullscreen elements sit in the browser's top layer, above any z-index, so a
-    // fullscreen video would cover the overlay. Leaving fullscreen needs no user click.
-    if (document.fullscreenElement) {
-      document.exitFullscreen().catch((error: unknown) => {
-        console.warn(LOG_PREFIX, "couldn't exit fullscreen:", error);
-      });
-    }
-
-    // Quiet the page behind the warning, including media that starts while it's up
-    // (autoplay, the next video). Nothing is resumed afterwards: that's the user's call.
-    pauseMedia(document);
-    document.addEventListener("play", pauseOnPlay, true);
-
     const host = document.createElement(HOST_TAG);
+    // tests/e2e reaches the buttons through this open root
     const shadow = host.attachShadow({ mode: "open" });
 
     const style = document.createElement("style");
@@ -216,7 +208,7 @@
     const message = createElement("p", "message");
     message.id = "message";
     message.append(
-      createElement("strong", "site", hostname), // textContent, never HTML
+      createElement("strong", "site", hostname), // textContent, never html
       " is on your blocked list during this focus session.",
     );
 
@@ -224,9 +216,9 @@
     const dismissButton = createElement("button", "button button--secondary", "Dismiss");
     backButton.type = dismissButton.type = "button";
 
-    // Hide right away, then tell the service worker. If the message fails (for example,
-    // the extension was reloaded since this copy was injected), the page still isn't
-    // left covered by a warning nothing can close.
+    // hide right away and then tell the service worker. if the message fails, say
+    // because the extension reloaded since this copy was injected, the page still isn't
+    // left under a warning nothing can close
     backButton.addEventListener("click", () => {
       hideWarning();
       void notifyServiceWorker({ type: "BACK_TO_WORK" });
@@ -246,64 +238,27 @@
     card.setAttribute("aria-describedby", message.id);
     card.append(heading, message, actions);
 
-    // aria-modal promises the page behind is out of reach, so keep Tab inside the card.
-    // With exactly two buttons, Tab and Shift+Tab both move to the other one.
-    card.addEventListener("keydown", (event) => {
-      if (event.key !== "Tab") return;
-      event.preventDefault();
-      (shadow.activeElement === backButton ? dismissButton : backButton).focus();
-    });
-
     const backdrop = createElement("div", "backdrop");
     backdrop.append(card);
     shadow.append(style, backdrop);
 
-    // Stop page keyboard shortcuts (such as YouTube's Space for play/pause) from seeing
-    // keys pressed in the overlay. The buttons' own Enter/Space activation still works.
-    // Escape deliberately does nothing: leaving the warning should take a click.
-    for (const type of ["keydown", "keyup", "keypress"] as const) {
-      host.addEventListener(type, (event) => event.stopPropagation());
-    }
-
     document.documentElement.append(host);
     overlayHost = host;
+    // escape has no handler on purpose since leaving the warning should take a click
     backButton.focus();
   }
 
   function hideWarning(): void {
     overlayHost?.remove();
     overlayHost = null;
-    document.removeEventListener("play", pauseOnPlay, true);
-  }
-
-  /** Pauses playing <video> and <audio> in `root`, including inside open shadow roots. */
-  function pauseMedia(root: Document | ShadowRoot): void {
-    root.querySelectorAll<HTMLMediaElement>("video, audio").forEach((media) => {
-      if (!media.paused) media.pause();
-    });
-    // Some sites wrap their players in web components.
-    root.querySelectorAll("*").forEach((element) => {
-      if (element.shadowRoot) pauseMedia(element.shadowRoot);
-    });
-  }
-
-  // "play" doesn't bubble, so this listens in the capture phase.
-  function pauseOnPlay(event: Event): void {
-    // A newer copy of this script may have swept this copy's overlay away (see the top
-    // of the file) without being able to remove this listener. Stop pausing then.
-    if (!overlayHost?.isConnected) {
-      document.removeEventListener("play", pauseOnPlay, true);
-      return;
-    }
-    if (event.target instanceof HTMLMediaElement) event.target.pause();
   }
 
   async function notifyServiceWorker(event: OverlayEvent): Promise<void> {
     try {
       await chrome.runtime.sendMessage(event);
     } catch (error) {
-      // Throws "Extension context invalidated" if the extension was reloaded since
-      // this copy was injected. The overlay is already hidden, so just log it.
+      // throws "Extension context invalidated" if the extension reloaded since this copy
+      // was injected. the overlay is already hidden so just log it
       console.warn(LOG_PREFIX, `couldn't send ${event.type} to the extension:`, error);
     }
   }
