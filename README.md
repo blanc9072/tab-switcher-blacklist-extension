@@ -28,3 +28,13 @@ Earlier distributions came with a puppeteer test to verify extention worked, but
 ## Use
 
 It's pretty self explanatory and easy to use. It has two features: turn on and add a blocked site.
+
+
+## Future plans
+
+In the Eisenhower matrix, there are ideas that were marked not urgent. Future ideas are listed but not limited to what’s below:
+1. Timed sessions. Sometimes it’s nice to have something remind us to take a break. And sometimes a break is needed to revitalize us.
+2. Specific subdomains to be allowed even if main domain is blocked. I personally like to use some YouTube math tutors to teach me math, but I would still like the rest of YouTube to be blocked. Currently implementation blocks all of YouTube.
+3. Statistics. Sometimes it’s helpful to see stats about how an app is performing. The extension can show how many times you tried to access a banned site and an estimate for how many hours saved.
+4. Strict mode. A mode to get rid of the dismiss button.
+5. Session goal. Instead of a timed session, a session that ends when your task is done. This is probably the most ambitious future plan because it’s hard for an app to determine when a task is done.
