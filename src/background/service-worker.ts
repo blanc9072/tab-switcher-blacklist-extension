@@ -9,6 +9,7 @@ import { isBlocked } from "../shared/sites.js";
 import {
   addWarningTab,
   clearDismissal,
+  clearWarningState,
   forgetTab,
   getSessionState,
   getSettings,
@@ -29,22 +30,105 @@ const LOG_PREFIX = "[Tab Switcher Blacklist]";
 const OVERLAY_SCRIPT = "content/overlay.js";
 /** The overlay runs only in a tab's top frame, whose frame ID is always 0. */
 const TOP_FRAME = 0;
+/** Badge colors: the popup's light-theme accent (--color-accent) and on-accent. */
+const BADGE_BACKGROUND = "#2251cc";
+const BADGE_TEXT = "#ffffff";
 
-/** What made the active tab change. Used only for logging. */
-type SwitchTrigger = "tab-activated" | "window-focused" | "navigated";
+/** Why the active tab is being checked. Used only for logging. */
+type CheckTrigger =
+  | "tab-activated"
+  | "window-focused"
+  | "navigated"
+  | "focus-started"
+  | "sites-changed";
 
 chrome.runtime.onInstalled.addListener(async (details) => {
   console.log(LOG_PREFIX, "onInstalled, reason:", details.reason);
 
   // Seed defaults on first install only. Updates, including reloading the unpacked
   // extension, report "update" and must keep the user's stored settings.
-  if (details.reason !== "install") return;
-  try {
-    await chrome.storage.local.set<Settings>(DEFAULT_SETTINGS);
-  } catch (error) {
-    console.error(LOG_PREFIX, "couldn't save default settings:", error);
+  if (details.reason === "install") {
+    try {
+      await chrome.storage.local.set<Settings>(DEFAULT_SETTINGS);
+    } catch (error) {
+      console.error(LOG_PREFIX, "couldn't save default settings:", error);
+    }
+  }
+  // Chrome resets the badge when the extension is reloaded or updated.
+  await restoreBadge();
+});
+
+// A focus session deliberately survives a browser restart, but the badge doesn't.
+chrome.runtime.onStartup.addListener(async () => {
+  await restoreBadge();
+});
+
+// ---------- Focus session ----------
+
+// The popup (or anyone else, such as this worker's console) only writes to storage, and
+// this reacts to the change, so storage is the single source of truth.
+chrome.storage.onChanged.addListener((changes, areaName) => {
+  if (areaName !== "local") return;
+
+  const focus: chrome.storage.StorageChange | undefined = changes.focusActive;
+  if (focus !== undefined && (focus.oldValue === true) !== (focus.newValue === true)) {
+    void (focus.newValue === true ? startFocusSession() : endFocusSession());
+  } else if (changes.blockedSites !== undefined) {
+    // Adding the site you're on warns right away. Removing a site leaves a warning
+    // that's already up; its buttons still work. checkActiveTab() does nothing when
+    // no focus session is running.
+    void checkCurrentTab("sites-changed");
   }
 });
+
+async function startFocusSession(): Promise<void> {
+  console.log(LOG_PREFIX, "focus session started");
+  await updateBadge(true);
+  // Warn right away if the user is already on a blocked site.
+  await checkCurrentTab("focus-started");
+}
+
+/** Hides every warning on screen and forgets all dismissals. Never throws. */
+async function endFocusSession(): Promise<void> {
+  console.log(LOG_PREFIX, "focus session ended");
+  await updateBadge(false);
+  try {
+    const { warningTabIds } = await getSessionState();
+    // trySendToOverlay() never throws, so a closed tab or a page that no longer answers
+    // can't stop the others. Clearing the list once afterwards, rather than per tab
+    // with hideWarningInTab(), avoids parallel writes to the same key.
+    await Promise.all(
+      warningTabIds.map((tabId) => trySendToOverlay(tabId, { type: "HIDE_WARNING" })),
+    );
+    await clearWarningState();
+  } catch (error) {
+    console.warn(LOG_PREFIX, "couldn't clear warnings at the end of the focus session:", error);
+  }
+}
+
+/** Shows "ON" on the toolbar icon during a focus session, nothing otherwise. Never throws. */
+async function updateBadge(focusActive: boolean): Promise<void> {
+  try {
+    if (focusActive) {
+      // Colors first, so the text never appears in the default color.
+      await chrome.action.setBadgeBackgroundColor({ color: BADGE_BACKGROUND });
+      await chrome.action.setBadgeTextColor({ color: BADGE_TEXT });
+    }
+    await chrome.action.setBadgeText({ text: focusActive ? "ON" : "" });
+  } catch (error) {
+    console.warn(LOG_PREFIX, "couldn't update the badge:", error);
+  }
+}
+
+/** Sets the badge from the stored focusActive. Never throws. */
+async function restoreBadge(): Promise<void> {
+  try {
+    const { focusActive } = await getSettings();
+    await updateBadge(focusActive);
+  } catch (error) {
+    console.warn(LOG_PREFIX, "couldn't read settings to restore the badge:", error);
+  }
+}
 
 // ---------- Events that may change the tab the user is looking at ----------
 
@@ -129,6 +213,18 @@ async function backToWork(tabId: number): Promise<void> {
   await hideWarningInTab(tabId);
 
   const { lastSafeTabId } = await getSessionState();
+  if (lastSafeTabId === tabId) {
+    // The blocked site was opened in the work tab itself (for example, typed into its
+    // address bar), so there's no other tab to switch to. Go back to the previous page
+    // instead. If that page is blocked too, the navigation check warns again.
+    try {
+      await chrome.tabs.goBack(tabId);
+      console.log(LOG_PREFIX, `tab ${tabId}: back to work, went back to the previous page`);
+    } catch {
+      console.log(LOG_PREFIX, `tab ${tabId}: back to work, but there's no previous page`);
+    }
+    return;
+  }
   if (lastSafeTabId === null) {
     console.log(LOG_PREFIX, `tab ${tabId}: back to work, but no earlier safe tab to return to`);
     return;
@@ -152,7 +248,7 @@ async function backToWork(tabId: number): Promise<void> {
  * Called whenever the tab the user is looking at may have changed. Shows the warning
  * if a focus session is running and the tab is on a blocked site. Never throws.
  */
-async function checkActiveTab(tab: chrome.tabs.Tab, trigger: SwitchTrigger): Promise<void> {
+async function checkActiveTab(tab: chrome.tabs.Tab, trigger: CheckTrigger): Promise<void> {
   const hostname = getWebHostname(tab.url);
   console.log(
     LOG_PREFIX,
@@ -164,11 +260,15 @@ async function checkActiveTab(tab: chrome.tabs.Tab, trigger: SwitchTrigger): Pro
 
   try {
     const { focusActive, blockedSites } = await getSettings();
-    // TODO(milestone 7): the popup toggle will set focusActive. Until then, run
-    // `await chrome.storage.local.set({ focusActive: true })` in this worker's console.
     if (!focusActive) return;
 
     if (!isBlocked(hostname, blockedSites)) {
+      // A warning can still be up here if its site was just removed from the list.
+      // Take it down, since markTabSafe() drops the tab from the warning list and
+      // ending the session would no longer reach it.
+      if ((await getSessionState()).warningTabIds.includes(tabId)) {
+        await trySendToOverlay(tabId, { type: "HIDE_WARNING" });
+      }
       await markTabSafe(tabId); // also clears the tab's dismissal and warning entry
       return;
     }
@@ -185,6 +285,22 @@ async function checkActiveTab(tab: chrome.tabs.Tab, trigger: SwitchTrigger): Pro
     await showWarningInTab(tabId, hostname);
   } catch (error) {
     console.warn(LOG_PREFIX, `couldn't check tab ${tabId}:`, error);
+  }
+}
+
+/**
+ * Runs checkActiveTab() on the active tab of the last-focused browser window. Never
+ * throws. getLastFocused() only considers normal and popup windows by default, so a
+ * focused DevTools window (such as this worker's console) is skipped.
+ */
+async function checkCurrentTab(trigger: CheckTrigger): Promise<void> {
+  try {
+    const lastWindow = await chrome.windows.getLastFocused({ populate: true });
+    const tab = lastWindow.tabs?.find((candidate) => candidate.active);
+    if (tab) await checkActiveTab(tab, trigger);
+  } catch (error) {
+    // Rejects when no browser window is open (possible on macOS).
+    console.warn(LOG_PREFIX, "couldn't read the current tab:", error);
   }
 }
 
@@ -216,7 +332,6 @@ async function showWarningInTab(tabId: number, hostname: string): Promise<void> 
   await addWarningTab(tabId);
 }
 
-// TODO(milestone 7): call this for every warningTabIds entry when focus turns off.
 /** Tells the overlay in `tabId` to hide, and takes the tab off the warning list. */
 async function hideWarningInTab(tabId: number): Promise<void> {
   await trySendToOverlay(tabId, { type: "HIDE_WARNING" });

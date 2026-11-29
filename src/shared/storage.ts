@@ -41,6 +41,14 @@ export async function removeBlockedSite(site: string): Promise<void> {
   });
 }
 
+/** Starts or ends a focus session. Writes only focusActive and focusStartedAt. */
+export async function setFocusActive(active: boolean): Promise<void> {
+  await chrome.storage.local.set<Settings>({
+    focusActive: active,
+    focusStartedAt: active ? Date.now() : null,
+  });
+}
+
 // ---------- Session state (chrome.storage.session) ----------
 // Each helper reads a key, changes it and writes it back. Two events at the same moment
 // could interleave and lose one update; that's rare and only costs a warning showing or
@@ -95,6 +103,11 @@ export async function removeWarningTab(tabId: number): Promise<void> {
   await chrome.storage.session.set<SessionState>({
     warningTabIds: warningTabIds.filter((id) => id !== tabId),
   });
+}
+
+/** Forgets every warning and dismissal. Call when a focus session ends. */
+export async function clearWarningState(): Promise<void> {
+  await chrome.storage.session.set<SessionState>({ warningTabIds: [], dismissedHosts: {} });
 }
 
 /** Removes everything stored about `tabId`. Call when the tab closes. */

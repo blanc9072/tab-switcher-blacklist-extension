@@ -199,6 +199,11 @@
       });
     }
 
+    // Quiet the page behind the warning, including media that starts while it's up
+    // (autoplay, the next video). Nothing is resumed afterwards: that's the user's call.
+    pauseMedia(document);
+    document.addEventListener("play", pauseOnPlay, true);
+
     const host = document.createElement(HOST_TAG);
     const shadow = host.attachShadow({ mode: "open" });
 
@@ -268,6 +273,29 @@
   function hideWarning(): void {
     overlayHost?.remove();
     overlayHost = null;
+    document.removeEventListener("play", pauseOnPlay, true);
+  }
+
+  /** Pauses playing <video> and <audio> in `root`, including inside open shadow roots. */
+  function pauseMedia(root: Document | ShadowRoot): void {
+    root.querySelectorAll<HTMLMediaElement>("video, audio").forEach((media) => {
+      if (!media.paused) media.pause();
+    });
+    // Some sites wrap their players in web components.
+    root.querySelectorAll("*").forEach((element) => {
+      if (element.shadowRoot) pauseMedia(element.shadowRoot);
+    });
+  }
+
+  // "play" doesn't bubble, so this listens in the capture phase.
+  function pauseOnPlay(event: Event): void {
+    // A newer copy of this script may have swept this copy's overlay away (see the top
+    // of the file) without being able to remove this listener. Stop pausing then.
+    if (!overlayHost?.isConnected) {
+      document.removeEventListener("play", pauseOnPlay, true);
+      return;
+    }
+    if (event.target instanceof HTMLMediaElement) event.target.pause();
   }
 
   async function notifyServiceWorker(event: OverlayEvent): Promise<void> {

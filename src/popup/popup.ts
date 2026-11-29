@@ -4,8 +4,10 @@ import {
   addBlockedSite,
   getSettings,
   removeBlockedSite,
+  setFocusActive,
   type AddSiteError,
 } from "../shared/storage.js";
+import type { Settings } from "../shared/types.js";
 
 /**
  * Returns the element matching `selector`, checked at runtime to be an instance of
@@ -36,6 +38,61 @@ const ERROR_MESSAGES: Record<AddSiteError, string> = {
   duplicate: "That site is already on your list.",
 };
 
+/** How often the elapsed time in the session status is redrawn. */
+const STATUS_REFRESH_MS = 30_000;
+
+// Stay in sync with changes made elsewhere: another open popup, the service worker
+// console, or this popup's own writes. Storage is the single source of truth.
+chrome.storage.onChanged.addListener((changes, areaName) => {
+  if (areaName !== "local") return;
+  if ("focusActive" in changes || "focusStartedAt" in changes) void refreshSession();
+  if ("blockedSites" in changes) void refreshList();
+});
+
+// ---------- Focus session ----------
+
+/** The session as last read from storage, kept so the timer can redraw the status. */
+let session: Pick<Settings, "focusActive" | "focusStartedAt"> = {
+  focusActive: false,
+  focusStartedAt: null,
+};
+
+elements.sessionToggle.addEventListener("change", () => {
+  void toggleSession(elements.sessionToggle.checked);
+});
+
+setInterval(renderSession, STATUS_REFRESH_MS);
+void refreshSession();
+
+async function toggleSession(active: boolean): Promise<void> {
+  try {
+    await setFocusActive(active);
+  } catch (error) {
+    console.error("[Tab Switcher Blacklist] couldn't save the focus session:", error);
+  }
+  // Show what storage actually holds, including if the write failed.
+  await refreshSession();
+}
+
+async function refreshSession(): Promise<void> {
+  const { focusActive, focusStartedAt } = await getSettings();
+  session = { focusActive, focusStartedAt };
+  renderSession();
+}
+
+function renderSession(): void {
+  elements.sessionToggle.checked = session.focusActive;
+  elements.sessionStatus.textContent = `Focus session: ${describeSession(session)}`;
+}
+
+/** "Off", "On · <1 min", "On · 12 min", or just "On" if the start time is unknown. */
+function describeSession({ focusActive, focusStartedAt }: typeof session): string {
+  if (!focusActive) return "Off";
+  if (focusStartedAt === null) return "On";
+  const minutes = Math.floor((Date.now() - focusStartedAt) / 60_000);
+  return `On · ${minutes < 1 ? "<1" : minutes} min`;
+}
+
 // ---------- Blocked site list ----------
 
 elements.addSiteForm.addEventListener("submit", (event) => {
@@ -45,14 +102,7 @@ elements.addSiteForm.addEventListener("submit", (event) => {
 
 elements.siteInput.addEventListener("input", clearError);
 
-// Stay in sync with changes made elsewhere, such as another open popup.
-chrome.storage.onChanged.addListener((changes, areaName) => {
-  if (areaName === "local" && "blockedSites" in changes) void refreshList();
-});
-
 void refreshList();
-
-// TODO(milestone 7): wire elements.sessionToggle and sessionStatus to the focus session.
 
 async function addSite(raw: string): Promise<void> {
   const result = await addBlockedSite(raw);
