@@ -1,6 +1,5 @@
 // unit tests for the pure helpers in src/shared, sites.ts and url.ts
-// they import the compiled files from dist/, so run them with `npm test`, which builds
-// first. the end-to-end tests live in tests/e2e and don't run here
+// they import the compiled files from dist/, so run them with `npm test`, which builds first
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";

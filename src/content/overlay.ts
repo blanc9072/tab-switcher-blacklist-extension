@@ -172,7 +172,6 @@
     if (overlayHost?.isConnected) return;
 
     const host = document.createElement(HOST_TAG);
-    // tests/e2e reaches the buttons through this open root
     const shadow = host.attachShadow({ mode: "open" });
 
     const style = document.createElement("style");

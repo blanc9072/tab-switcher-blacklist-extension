@@ -14,14 +14,12 @@ When you're working at your computer, it's really easy to just mindlessly switch
 
 ## Install
 
-You need Node.js 22.12 or newer and Google Chrome.
+You need Node.js 18 or newer and Google Chrome.
 
 ```sh
 npm install
 npm run build
 ```
-
-npm install also downloads a test browser of about 390 MB. To skip it, run `PUPPETEER_SKIP_DOWNLOAD=1 npm install` instead.
 
 Then open chrome://extensions, turn on Developer mode, click Load unpacked and pick the dist folder.
 
@@ -59,8 +57,7 @@ List changes apply the next time you switch tabs or load a page.
 - `npm run build` compiles src into dist and copies the html, css, manifest and icons
 - `npm run watch` recompiles the TypeScript on save. Run a full build after changing html, css or the manifest.
 - `npm run clean` deletes dist
-- `npm test` runs the unit tests, about a second
-- `npm run test:e2e` runs the end-to-end tests in a real browser, about 15 seconds
+- `npm test` runs the unit tests
 
 The service worker logs every check. Open its console from "Inspect views: service worker" on the extension's card.
 
@@ -68,14 +65,10 @@ The service worker logs every check. Open its console from "Inspect views: servi
 
 `npm test` runs the unit tests for the helpers in src/shared.
 
-`npm run test:e2e` uses Puppeteer to load dist into Chrome for Testing and run the checks you'd do by hand. It runs headless. Set `E2E_HEADFUL=1` to watch. The tests use fake sites like blocked.test from a local server, never real ones, and every test gets a fresh browser profile.
+Everything else is checked by hand in Chrome:
 
-The tests wait on the service worker's log lines. If you change those messages, update tests/e2e too.
-
-The test browser lives in ~/.cache/puppeteer. `npx puppeteer browsers clear` deletes it and `npx puppeteer browsers install` gets it back.
-
-Check these by hand before a release:
-
+- Start a session and switch to a blocked site. The warning should show.
+- Try Back to work and Dismiss.
+- Turn the session off. Every warning should go away.
 - Start a session, quit Chrome fully and reopen it. The icon should still show ON.
-- Open the real toolbar popup and check it works like the one the tests use.
 - Switch to a blocked site from another window. It should warn.

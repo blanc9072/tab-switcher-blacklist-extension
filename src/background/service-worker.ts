@@ -31,7 +31,6 @@ import {
 } from "../shared/types.js";
 import { getWebHostname } from "../shared/url.js";
 
-// tests/e2e waits for these log lines so update the tests if their wording changes
 const LOG_PREFIX = "[Tab Switcher Blacklist]";
 /** path of the compiled content script relative to the extension root */
 const OVERLAY_SCRIPT = "content/overlay.js";
