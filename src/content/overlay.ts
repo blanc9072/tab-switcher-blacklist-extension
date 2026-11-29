@@ -1,45 +1,21 @@
 // content script that draws the "Stay focused" warning over a blocked page
-// it isn't listed in manifest.json. service-worker.ts injects it into a tab's top frame
-// with chrome.scripting.executeScript and then sends it SHOW_WARNING or HIDE_WARNING
-// clicks on its buttons go back to the worker as BACK_TO_WORK or DISMISSED
-//
-// chrome runs injected files as classic scripts, not es modules, so this file has no
-// import or export. tsc adds `export {};` to any module file, even one with only
-// `import type`, and that line is a syntax error in a classic script
-//
-// everything is wrapped in a function so nothing leaks into the global scope tsc checks
+// 
 
 (() => {
-  // copies of OverlayCommand and OverlayEvent from src/shared/types.ts since this file
-  // can't import them. keep the two in sync
+  
   type OverlayCommand = { type: "SHOW_WARNING"; hostname: string } | { type: "HIDE_WARNING" };
   type OverlayEvent = { type: "BACK_TO_WORK" } | { type: "DISMISSED"; hostname: string };
 
   const LOG_PREFIX = "[Tab Switcher Blacklist]";
-  // a custom tag name so page rules for div, span and so on never match the host element
-  // tests/e2e finds the overlay by this tag
   const HOST_TAG = "tab-switcher-blacklist-overlay";
 
-  // a new injection replaces any earlier copy of this script instead of deferring to it
-  // after the extension reloads or updates an older copy can still be in the page, but
-  // its chrome.runtime connection is dead so it would never get SHOW_WARNING again
   const scope = window as typeof window & { __focusOverlayCleanup?: () => void };
   try {
     scope.__focusOverlayCleanup?.();
   } catch (error) {
     console.warn(LOG_PREFIX, "couldn't fully clean up the previous overlay script:", error);
   }
-  // if an old copy ran where this copy can't see its globals, its overlay is still in
-  // the page's shared dom. remove it so there's never more than one
   document.querySelectorAll(HOST_TAG).forEach((stale) => stale.remove());
-
-  // the warning lives in a shadow root so page css can't reach it and its css can't
-  // leak out. colors and font are copied from src/popup/popup.css since a shadow root
-  // can't load that file
-  // units are px because youtube sets the root font size to 10px, which rem follows
-  // page rules that match the host beat :host rules unless those are !important. reddit
-  // hides every undefined custom element with :not(:defined) { visibility: hidden }, and
-  // all: initial !important undoes that. it also forces the rules after it to be !important
   const STYLES = `
     :host {
       all: initial !important;
@@ -215,10 +191,6 @@
     const backButton = createElement("button", "button button--primary", "Back to work");
     const dismissButton = createElement("button", "button button--secondary", "Dismiss");
     backButton.type = dismissButton.type = "button";
-
-    // hide right away and then tell the service worker. if the message fails, say
-    // because the extension reloaded since this copy was injected, the page still isn't
-    // left under a warning nothing can close
     backButton.addEventListener("click", () => {
       hideWarning();
       void notifyServiceWorker({ type: "BACK_TO_WORK" });
@@ -244,7 +216,6 @@
 
     document.documentElement.append(host);
     overlayHost = host;
-    // escape has no handler on purpose since leaving the warning should take a click
     backButton.focus();
   }
 
@@ -257,12 +228,9 @@
     try {
       await chrome.runtime.sendMessage(event);
     } catch (error) {
-      // throws "Extension context invalidated" if the extension reloaded since this copy
-      // was injected. the overlay is already hidden so just log it
       console.warn(LOG_PREFIX, `couldn't send ${event.type} to the extension:`, error);
     }
   }
-
   function createElement<K extends keyof HTMLElementTagNameMap>(
     tag: K,
     className: string,
