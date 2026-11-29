@@ -204,7 +204,6 @@
 
     const card = createElement("div", "card");
     card.setAttribute("role", "alertdialog");
-    card.setAttribute("aria-modal", "true");
     card.setAttribute("aria-labelledby", heading.id);
     card.setAttribute("aria-describedby", message.id);
     card.append(heading, message, actions);
