@@ -2,6 +2,7 @@
   "name": "tab-switcher-blacklist-extension",
   "version": "0.1.0",
   "private": true,
+  "type": "module",
   "description": "Chrome extension that warns you when you switch to a distracting site during a focus session.",
   "engines": {
     "node": ">=18"
@@ -9,7 +10,8 @@
   "scripts": {
     "clean": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\"",
     "build": "npm run clean && tsc && node scripts/copy-static.mjs",
-    "watch": "tsc --watch"
+    "watch": "tsc --watch",
+    "test": "npm run build && node --test"
   },
   "devDependencies": {
     "@types/chrome": "^0.3.7",

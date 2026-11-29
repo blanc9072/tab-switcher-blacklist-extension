@@ -5,6 +5,7 @@
 //     so the listener exists when Chrome wakes the worker to deliver an event;
 //   - never keep state in module-level variables; persist it in chrome.storage.
 
+import { DEFAULT_SETTINGS, type Settings } from "../shared/types.js";
 import { getWebHostname } from "../shared/url.js";
 
 const LOG_PREFIX = "[Tab Switcher Blacklist]";
@@ -12,10 +13,17 @@ const LOG_PREFIX = "[Tab Switcher Blacklist]";
 /** What made the active tab change. Used only for logging for now. */
 type SwitchTrigger = "tab-activated" | "window-focused" | "navigated";
 
-chrome.runtime.onInstalled.addListener((details) => {
+chrome.runtime.onInstalled.addListener(async (details) => {
   console.log(LOG_PREFIX, "onInstalled, reason:", details.reason);
-  // TODO(milestone 4): when details.reason is "install", seed the default blocked
-  // sites (youtube.com, instagram.com, reddit.com) into chrome.storage.local.
+
+  // Seed defaults on first install only. Updates, including reloading the unpacked
+  // extension, report "update" and must keep the user's stored settings.
+  if (details.reason !== "install") return;
+  try {
+    await chrome.storage.local.set<Settings>(DEFAULT_SETTINGS);
+  } catch (error) {
+    console.error(LOG_PREFIX, "couldn't save default settings:", error);
+  }
 });
 
 // The user switched to a different tab within a window.

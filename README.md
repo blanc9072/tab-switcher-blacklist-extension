@@ -20,6 +20,7 @@ Other scripts:
 
 - `npm run watch`: recompiles TypeScript when a file changes. It doesn't copy static files, so run `npm run build` again after editing HTML, CSS, `manifest.json` or icons.
 - `npm run clean`: deletes `dist/`.
+- `npm test`: builds, then runs the unit tests in `tests/` against `dist/` with Node's built-in test runner.
 
 ## Load the extension in Chrome
 
@@ -38,4 +39,5 @@ src/background/  service worker
 src/content/     content script (warning overlay)
 src/popup/       toolbar popup
 src/shared/      types and helpers shared by the service worker and popup
+tests/           unit tests for the pure helpers in src/shared/
 ```

@@ -219,6 +219,10 @@ input {
   border-radius: var(--radius-small);
 }
 
+.text-input[aria-invalid="true"] {
+  border-color: var(--color-danger);
+}
+
 .text-input::placeholder {
   color: var(--color-text-muted);
   opacity: 1;

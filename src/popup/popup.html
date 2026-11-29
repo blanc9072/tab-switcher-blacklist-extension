@@ -38,8 +38,6 @@
       <section class="card sites" aria-labelledby="sites-heading">
         <h2 id="sites-heading" class="card__heading">Blocked sites</h2>
 
-        <!-- TODO(milestone 4): handle submit (preventDefault, validate, save). Until then,
-             pressing Add or Enter just reloads the popup. -->
         <form id="add-site-form" class="add-site" novalidate>
           <label for="site-input" class="visually-hidden">Site to block</label>
           <input
@@ -54,35 +52,12 @@
           <button type="submit" class="button button--primary">Add</button>
         </form>
 
-        <!-- TODO(milestone 4): set the message, unhide, and give #site-input
-             aria-invalid="true" + aria-describedby="site-error" while it shows. -->
-        <p id="site-error" class="field-error" role="alert" hidden>
-          Enter a domain like youtube.com.
-        </p>
+        <!-- popup.js fills in the message and links it to #site-input while it shows. -->
+        <p id="site-error" class="field-error" role="alert" hidden></p>
 
-        <!-- TODO(milestone 4): render these from chrome.storage instead of hardcoding. -->
-        <ul id="site-list" class="site-list">
-          <li class="site-list__item">
-            <span class="site-list__domain">youtube.com</span>
-            <button type="button" class="button button--quiet">
-              Remove<span class="visually-hidden"> youtube.com</span>
-            </button>
-          </li>
-          <li class="site-list__item">
-            <span class="site-list__domain">instagram.com</span>
-            <button type="button" class="button button--quiet">
-              Remove<span class="visually-hidden"> instagram.com</span>
-            </button>
-          </li>
-          <li class="site-list__item">
-            <span class="site-list__domain">reddit.com</span>
-            <button type="button" class="button button--quiet">
-              Remove<span class="visually-hidden"> reddit.com</span>
-            </button>
-          </li>
-        </ul>
+        <!-- popup.js renders the items from chrome.storage. -->
+        <ul id="site-list" class="site-list" hidden></ul>
 
-        <!-- TODO(milestone 4): show this when the list is empty. -->
         <p id="empty-state" class="empty-state" hidden>
           No blocked sites yet. Add one above.
         </p>
