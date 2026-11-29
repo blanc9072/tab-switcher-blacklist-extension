@@ -1,20 +1,301 @@
+/* ---------- Design tokens ---------- */
+
 :root {
   color-scheme: light dark;
-  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+
+  /* Colors (contrast-checked: text >= 4.5:1, control edges and focus ring >= 3:1). */
+  --color-bg: #f4f5f7;
+  --color-surface: #ffffff;
+  --color-border: #e1e4e8; /* decorative card/list dividers */
+  --color-control-border: #7b8592; /* input and switch edges */
+  --color-text: #1c2026;
+  --color-text-muted: #5a6370;
+  --color-accent: #2251cc;
+  --color-accent-hover: #1b43ab;
+  --color-on-accent: #ffffff;
+  --color-danger: #b3261e;
+  --color-danger-tint: #fdecea;
+  --color-focus: #2251cc;
+
+  /* Spacing */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+
+  /* Shape and type */
+  --radius: 8px;
+  --radius-small: 6px;
+  --font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-size: 0.875rem;
+  --font-size-small: 0.8125rem;
+  --popup-width: 320px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-bg: #121418;
+    --color-surface: #1c1f25;
+    --color-border: #2c313a;
+    --color-control-border: #6f7885;
+    --color-text: #e7e9ec;
+    --color-text-muted: #a2aab5;
+    --color-accent: #86a8ff;
+    --color-accent-hover: #a3bdff;
+    --color-on-accent: #0c1424;
+    --color-danger: #ff8f87;
+    --color-danger-tint: #3a1d1c;
+    --color-focus: #86a8ff;
+  }
+}
+
+/* ---------- Base ---------- */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+/* Keep `hidden` working on elements whose class sets display. */
+[hidden] {
+  display: none !important;
 }
 
 body {
   margin: 0;
-  min-width: 240px;
-  padding: 16px;
+  width: var(--popup-width);
+  padding: var(--space-4);
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-family);
+  font-size: var(--font-size);
+  line-height: 1.4;
 }
 
-h1 {
-  margin: 0 0 8px;
-  font-size: 1.125rem;
-}
-
-p {
+h1,
+h2,
+p,
+ul {
   margin: 0;
-  font-size: 0.875rem;
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ---------- Header ---------- */
+
+.header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+}
+
+.header__icon {
+  flex: none;
+}
+
+.header__title {
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.header__subtitle {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+}
+
+/* ---------- Cards ---------- */
+
+.content {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.card {
+  padding: var(--space-4);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+}
+
+.card__heading {
+  margin-bottom: var(--space-3);
+  font-size: var(--font-size);
+  font-weight: 600;
+}
+
+/* ---------- Focus session ---------- */
+
+.session {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.session__status {
+  font-weight: 600;
+}
+
+.session__label {
+  display: block;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+  cursor: pointer;
+}
+
+/* Checkbox styled as a switch. Off: hollow track, muted knob. On: filled track. */
+.switch {
+  flex: none;
+  position: relative;
+  width: 44px;
+  height: 24px;
+  margin: 0;
+  appearance: none;
+  background: var(--color-surface);
+  border: 1px solid var(--color-control-border);
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.switch::before {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 16px;
+  height: 16px;
+  background: var(--color-text-muted);
+  border-radius: 50%;
+  transition: transform 150ms ease, background-color 150ms ease;
+}
+
+.switch:checked {
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+}
+
+.switch:checked::before {
+  background: var(--color-on-accent);
+  transform: translateX(20px);
+}
+
+/* ---------- Blocked sites ---------- */
+
+.add-site {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.text-input {
+  flex: 1;
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-surface);
+  border: 1px solid var(--color-control-border);
+  border-radius: var(--radius-small);
+}
+
+.text-input::placeholder {
+  color: var(--color-text-muted);
+  opacity: 1;
+}
+
+.field-error {
+  margin-top: var(--space-2);
+  color: var(--color-danger);
+  font-size: var(--font-size-small);
+}
+
+.site-list {
+  margin-top: var(--space-3);
+  padding: 0;
+  list-style: none;
+}
+
+.site-list__item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) 0;
+  border-top: 1px solid var(--color-border);
+}
+
+.site-list__item:last-child {
+  padding-bottom: 0;
+}
+
+.site-list__domain {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.empty-state {
+  margin-top: var(--space-3);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+  text-align: center;
+}
+
+/* ---------- Buttons ---------- */
+
+.button {
+  flex: none;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid transparent;
+  border-radius: var(--radius-small);
+  background: transparent;
+  cursor: pointer;
+}
+
+.button--primary {
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  font-weight: 600;
+}
+
+.button--primary:hover {
+  background: var(--color-accent-hover);
+}
+
+.button--quiet {
+  padding: var(--space-1) var(--space-2);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+}
+
+.button--quiet:hover {
+  background: var(--color-danger-tint);
+  color: var(--color-danger);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .switch,
+  .switch::before {
+    transition: none;
+  }
 }
