@@ -6,6 +6,7 @@ import {
   removeBlockedSite,
   type AddSiteError,
 } from "../shared/storage.js";
+import { getWebHostname } from "../shared/url.js";
 
 /**
  * Returns the element matching `selector`, checked at runtime to be an instance of
@@ -53,6 +54,47 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
 void refreshList();
 
 // TODO(milestone 7): wire elements.sessionToggle and sessionStatus to the focus session.
+
+// ---------- Temporary overlay test hook ----------
+// TODO(milestone 6): remove this block (and the dev-tools markup and CSS).
+
+const testWarningButton = getElement("#test-warning", HTMLButtonElement);
+const testWarningStatus = getElement("#test-warning-status", HTMLParagraphElement);
+
+testWarningButton.addEventListener("click", () => void showTestWarning());
+
+/** Injects the overlay into the active tab and asks it to show the warning. */
+async function showTestWarning(): Promise<void> {
+  testWarningStatus.textContent = "";
+
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  // tab.url is only readable for pages the extension has host access to, so chrome://
+  // pages and the new tab page end up here without trying to inject.
+  const hostname = getWebHostname(tab?.url);
+  if (tab?.id === undefined || hostname === null) {
+    testWarningStatus.textContent = "Open a regular website to test the warning.";
+    return;
+  }
+
+  try {
+    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["content/overlay.js"] });
+  } catch (error) {
+    console.warn("[Tab Switcher Blacklist] couldn't inject the overlay:", error);
+    testWarningStatus.textContent = "Chrome doesn't let extensions run on this page.";
+    return;
+  }
+
+  try {
+    await chrome.tabs.sendMessage(tab.id, { type: "SHOW_WARNING", hostname });
+  } catch (error) {
+    console.warn("[Tab Switcher Blacklist] the overlay didn't respond:", error);
+    testWarningStatus.textContent = "The page didn't respond. Reload it and try again.";
+    return;
+  }
+
+  // Close the popup so focus returns to the page and lands on "Back to work".
+  window.close();
+}
 
 async function addSite(raw: string): Promise<void> {
   const result = await addBlockedSite(raw);

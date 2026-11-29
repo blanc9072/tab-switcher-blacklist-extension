@@ -20,5 +20,6 @@
       "128": "icons/icon-128.png"
     }
   },
-  "permissions": ["storage", "tabs"]
+  "permissions": ["storage", "tabs", "scripting"],
+  "host_permissions": ["<all_urls>"]
 }
