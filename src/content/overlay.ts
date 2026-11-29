@@ -1,26 +1,37 @@
 // Content script that draws the "Stay focused" warning overlay on a page.
-// Not listed in manifest.json: it is injected on demand with
-// chrome.scripting.executeScript (by the popup's temporary test button for now).
+// Not listed in manifest.json: the service worker injects it into a tab's top frame
+// with chrome.scripting.executeScript when the tab is on a blocked site.
 //
 // Chrome runs injected files as classic scripts, not ES modules. Keep this file free
 // of top-level `import`/`export`: tsc emits `export {};` for any module file (even one
 // with only `import type`), and that line fails to parse in a classic script.
 //
-// Everything is wrapped in a function so the double-injection guard can return early
-// and nothing leaks into the global scope that TypeScript checks against.
+// Everything is wrapped in a function so nothing leaks into the global scope that
+// TypeScript checks against.
 
 (() => {
-  type OverlayMessage = { type: "SHOW_WARNING"; hostname: string } | { type: "HIDE_WARNING" };
-
-  // Content scripts share one isolated world per frame, so this flag survives
-  // repeated injections and stops us from registering a second message listener.
-  const flags = window as typeof window & { __focusOverlayLoaded?: boolean };
-  if (flags.__focusOverlayLoaded) return;
-  flags.__focusOverlayLoaded = true;
+  // Copies of OverlayCommand and OverlayEvent in src/shared/types.ts. This file can't
+  // import them, so keep the two in sync.
+  type OverlayCommand = { type: "SHOW_WARNING"; hostname: string } | { type: "HIDE_WARNING" };
+  type OverlayEvent = { type: "BACK_TO_WORK" } | { type: "DISMISSED"; hostname: string };
 
   const LOG_PREFIX = "[Tab Switcher Blacklist]";
   // A custom tag name, so page rules for div, span, etc. don't match the host element.
   const HOST_TAG = "tab-switcher-blacklist-overlay";
+
+  // A new injection replaces any earlier copy of this script instead of deferring to
+  // it. After the extension is reloaded or updated, a copy injected before that can
+  // still be in the page, but its chrome.runtime connection is dead, so it would never
+  // receive SHOW_WARNING again.
+  const scope = window as typeof window & { __focusOverlayCleanup?: () => void };
+  try {
+    scope.__focusOverlayCleanup?.();
+  } catch (error) {
+    console.warn(LOG_PREFIX, "couldn't fully clean up the previous overlay script:", error);
+  }
+  // If an old copy ran somewhere this copy can't see its globals, its overlay is still
+  // in the page's (shared) DOM. Remove it so there's never more than one.
+  document.querySelectorAll(HOST_TAG).forEach((stale) => stale.remove());
 
   // Colors and font copied from src/popup/popup.css (a shadow root can't read it).
   // Units are px because pages such as YouTube change the root font size.
@@ -151,14 +162,27 @@
 
   let overlayHost: HTMLElement | null = null;
 
-  chrome.runtime.onMessage.addListener((message: unknown, _sender, sendResponse) => {
-    if (!isOverlayMessage(message)) return;
+  chrome.runtime.onMessage.addListener(onMessage);
+
+  // What the next injection calls to retire this copy. Hide first: removing the
+  // listener can throw if this copy's extension context is already gone.
+  scope.__focusOverlayCleanup = () => {
+    hideWarning();
+    chrome.runtime.onMessage.removeListener(onMessage);
+  };
+
+  function onMessage(
+    message: unknown,
+    _sender: chrome.runtime.MessageSender,
+    sendResponse: (response?: unknown) => void,
+  ): void {
+    if (!isOverlayCommand(message)) return;
     if (message.type === "SHOW_WARNING") showWarning(message.hostname);
     else hideWarning();
     sendResponse({ ok: true });
-  });
+  }
 
-  function isOverlayMessage(value: unknown): value is OverlayMessage {
+  function isOverlayCommand(value: unknown): value is OverlayCommand {
     if (typeof value !== "object" || value === null) return false;
     const { type, hostname } = value as { type?: unknown; hostname?: unknown };
     return type === "HIDE_WARNING" || (type === "SHOW_WARNING" && typeof hostname === "string");
@@ -166,6 +190,14 @@
 
   function showWarning(hostname: string): void {
     if (overlayHost?.isConnected) return;
+
+    // Fullscreen elements sit in the browser's top layer, above any z-index, so a
+    // fullscreen video would cover the overlay. Leaving fullscreen needs no user click.
+    if (document.fullscreenElement) {
+      document.exitFullscreen().catch((error: unknown) => {
+        console.warn(LOG_PREFIX, "couldn't exit fullscreen:", error);
+      });
+    }
 
     const host = document.createElement(HOST_TAG);
     const shadow = host.attachShadow({ mode: "open" });
@@ -187,14 +219,16 @@
     const dismissButton = createElement("button", "button button--secondary", "Dismiss");
     backButton.type = dismissButton.type = "button";
 
-    // TODO(milestone 6): real behavior for both buttons.
+    // Hide right away, then tell the service worker. If the message fails (for example,
+    // the extension was reloaded since this copy was injected), the page still isn't
+    // left covered by a warning nothing can close.
     backButton.addEventListener("click", () => {
-      console.log(LOG_PREFIX, '"Back to work" clicked');
       hideWarning();
+      void notifyServiceWorker({ type: "BACK_TO_WORK" });
     });
     dismissButton.addEventListener("click", () => {
-      console.log(LOG_PREFIX, '"Dismiss" clicked');
       hideWarning();
+      void notifyServiceWorker({ type: "DISMISSED", hostname });
     });
 
     const actions = createElement("div", "actions");
@@ -221,6 +255,7 @@
 
     // Stop page keyboard shortcuts (such as YouTube's Space for play/pause) from seeing
     // keys pressed in the overlay. The buttons' own Enter/Space activation still works.
+    // Escape deliberately does nothing: leaving the warning should take a click.
     for (const type of ["keydown", "keyup", "keypress"] as const) {
       host.addEventListener(type, (event) => event.stopPropagation());
     }
@@ -233,6 +268,16 @@
   function hideWarning(): void {
     overlayHost?.remove();
     overlayHost = null;
+  }
+
+  async function notifyServiceWorker(event: OverlayEvent): Promise<void> {
+    try {
+      await chrome.runtime.sendMessage(event);
+    } catch (error) {
+      // Throws "Extension context invalidated" if the extension was reloaded since
+      // this copy was injected. The overlay is already hidden, so just log it.
+      console.warn(LOG_PREFIX, `couldn't send ${event.type} to the extension:`, error);
+    }
   }
 
   function createElement<K extends keyof HTMLElementTagNameMap>(

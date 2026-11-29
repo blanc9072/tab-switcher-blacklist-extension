@@ -17,4 +17,31 @@ export const DEFAULT_SETTINGS: Settings = {
   focusStartedAt: null,
 };
 
-// TODO(milestone 6): messages the service worker sends to the content script.
+/**
+ * Per-browser-session state, kept in chrome.storage.session. Each field is its own key.
+ * Chrome clears it when the browser quits and when the extension is reloaded or updated.
+ * Tab IDs are only meaningful within one browser session, so that's the right lifetime.
+ */
+export interface SessionState {
+  /** The last active tab that wasn't on a blocked site. "Back to work" returns to it. */
+  lastSafeTabId: number | null;
+  /** Hostname whose warning the user dismissed, keyed by tab ID. */
+  dismissedHosts: Record<string, string>;
+  /** Tabs that were told to show the warning and haven't hidden it yet. */
+  warningTabIds: number[];
+}
+
+export const DEFAULT_SESSION_STATE: SessionState = {
+  lastSafeTabId: null,
+  dismissedHosts: {},
+  warningTabIds: [],
+};
+
+// Messages between the service worker and content/overlay.ts. The overlay can't import
+// this file, so it declares its own copy of these types: keep the two in sync.
+
+/** Sent by the service worker to the overlay with chrome.tabs.sendMessage. */
+export type OverlayCommand = { type: "SHOW_WARNING"; hostname: string } | { type: "HIDE_WARNING" };
+
+/** Sent by the overlay to the service worker with chrome.runtime.sendMessage. */
+export type OverlayEvent = { type: "BACK_TO_WORK" } | { type: "DISMISSED"; hostname: string };
